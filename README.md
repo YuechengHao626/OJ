@@ -4,11 +4,11 @@ OpenJudge 是面向教学和自主学习的在线判题平台。学生可以查�
 
 ## 在线体验
 
-**访问地址：**[AWS 悉尼区域的 OpenJudge](http://openjudge-alb-327777848.ap-southeast-2.elb.amazonaws.com/)
+**访问地址：**[OpenJudge](http://openjudge-alb-327777848.ap-southeast-2.elb.amazonaws.com/)
 
 体验账号：`CSSE6400` / `qimojiayou`
 
-选择题目后，提交从标准输入读取数据、向标准输出打印答案的 Python 代码。判题完成后，页面会自动显示结果，无需手动刷新。目前使用的是 ALB 的 HTTP 地址；`openjudge` 是负载均衡器名称，不是自定义域名。
+选择题目后，提交从标准输入读取数据、向标准输出打印答案的 Python 代码。判题完成后，页面会自动显示结果，无需手动刷新。
 
 ## 使用方法
 
