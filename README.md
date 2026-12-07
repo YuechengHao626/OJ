@@ -10,6 +10,17 @@ OpenJudge 是面向教学和自主学习的在线判题平台。学生可以查�
 
 选择题目后，提交从标准输入读取数据、向标准输出打印答案的 Python 代码。判题完成后，页面会自动显示结果，无需手动刷新。目前使用的是 ALB 的 HTTP 地址；`openjudge` 是负载均衡器名称，不是自定义域名。
 
+## 使用方法
+
+解法从 `stdin` 读取输入，并把答案打印到 `stdout`。例如，题目 1 要求判断整数的奇偶性：
+
+```python
+n = int(input())
+print('even' if n % 2 == 0 else 'odd')
+```
+
+学生可以看到题目和测试用例。判题完成后，页面展示总判定和各测试用例的反馈。浏览器通过 SSE 接收完成通知，不需要手动刷新。
+
 ## 系统架构
 
 ```mermaid
@@ -67,17 +78,6 @@ cat api.txt
 ```
 
 也可以使用 `deploy.sh`，它会执行初始化和 `terraform apply -auto-approve`。Terraform 会创建 ALB、三个 ECS 服务、ECR、SQS、私有 RDS、IAM、Secrets Manager，以及 CloudWatch 指标和日志。目前 ALB 使用 80 端口提供 HTTP 服务。
-
-## 使用判题系统
-
-解法从 `stdin` 读取输入，并把答案打印到 `stdout`。例如，题目 1 要求判断整数的奇偶性：
-
-```python
-n = int(input())
-print('even' if n % 2 == 0 else 'odd')
-```
-
-学生可以看到题目和测试用例。判题完成后，页面展示总判定和各测试用例的反馈。浏览器通过 SSE 接收完成通知，不需要手动刷新。
 
 ## 测试与性能验证
 
