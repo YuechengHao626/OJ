@@ -64,6 +64,21 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 // Load submission details
+function updateSubmissionStatus(submissionId, result) {
+    const badge = document.querySelector(`#submission-${submissionId} .pending-status`);
+    if (!badge || result === 'pending') return;
+
+    const statusMap = {
+        'ok': { text: 'PASS', color: 'green' },
+        'fail': { text: 'FAIL', color: 'red' },
+        'error': { text: 'ERROR', color: 'orange' }
+    };
+    const status = statusMap[result] || { text: result.toUpperCase(), color: 'blue' };
+    badge.style.color = status.color;
+    badge.textContent = `[${status.text}]`;
+    badge.classList.remove('pending-status');
+}
+
 function loadSubmissionDetails(submissionId) {
     debugLog('Loading submission details', { submissionId });
     const detailsDiv = document.getElementById(`details-${submissionId}`);
@@ -77,18 +92,7 @@ function loadSubmissionDetails(submissionId) {
             debugLog('API data', data);
             
             // Update status display
-            const statusSpan = document.querySelector(`#submission-${submissionId} .pending-status`);
-            if (statusSpan && data.result !== 'pending') {
-                const statusMap = {
-                    'ok': { text: 'PASS', color: 'green' },
-                    'fail': { text: 'FAIL', color: 'red' },
-                    'error': { text: 'ERROR', color: 'orange' }
-                };
-                const status = statusMap[data.result] || { text: data.result.toUpperCase(), color: 'blue' };
-                statusSpan.style.color = status.color;
-                statusSpan.textContent = `[${status.text}]`;
-                statusSpan.classList.remove('pending-status');
-            }
+            updateSubmissionStatus(submissionId, data.result);
             
             const html = `
                 <hr>
@@ -171,45 +175,23 @@ function renderTestResults(results, status, stdout) {
     return output;
 }
 
-// Update pending submissions
-function updatePendingSubmissions() {
-    debugLog('Updating pending submissions');
-    document.querySelectorAll('.pending-status').forEach(status => {
-        const submissionId = status.getAttribute('data-submission-id');
-        const details = document.getElementById(`submission-${submissionId}`);
-        
-        fetch(`/api/submission/${submissionId}`)
-            .then(response => response.json())
-            .then(data => {
-                debugLog('Pending submission update', data);
-                if (data.result !== 'pending') {
-                    const statusMap = {
-                        'ok': { text: 'PASS', color: 'green' },
-                        'fail': { text: 'FAIL', color: 'red' },
-                        'error': { text: 'ERROR', color: 'orange' }
-                    };
-                    const status = statusMap[data.result] || { text: data.result.toUpperCase(), color: 'blue' };
-                    status.style.color = status.color;
-                    status.textContent = `[${status.text}]`;
-                    status.classList.remove('pending-status');
-                    
-                    // If details are open, update the content
-                    if (details.open) {
-                        loadSubmissionDetails(submissionId);
-                    }
-                }
-            });
+// One event stream per page receives completion events for all pending submissions.
+const pendingIds = new Set(Array.from(document.querySelectorAll('.pending-status'),
+    badge => badge.getAttribute('data-submission-id')));
+if (pendingIds.size > 0) {
+    const stream = new EventSource(`/api/submission/events?ids=${encodeURIComponent(Array.from(pendingIds).join(','))}`);
+    stream.addEventListener('result', event => {
+        const data = JSON.parse(event.data);
+        updateSubmissionStatus(data.id, data.result);
+        if (document.getElementById(`submission-${data.id}`)?.open) {
+            loadSubmissionDetails(data.id);
+        }
+        pendingIds.delete(data.id);
+        if (pendingIds.size === 0) stream.close();
     });
-}
-
-// Update pending submissions every 2 seconds
-const pendingElements = document.querySelectorAll('.pending-status');
-if (pendingElements.length > 0) {
-    debugLog('Setting up pending submissions update interval', { count: pendingElements.length });
-    setInterval(updatePendingSubmissions, 2000);
 }
 
 // Output a log to confirm script loaded
 debugLog('Script loaded', 'Homepage initialization complete');
 </script>
-{% endblock %} 
+{% endblock %}

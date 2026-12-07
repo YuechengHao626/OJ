@@ -4,52 +4,42 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 5.0"
     }
-    docker = {
-      source  = "kreuzwerker/docker"
-      version = "3.0.2"
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.0"
     }
   }
 }
 
 provider "aws" {
-  region                   = "us-east-1"
-  shared_credentials_files = ["./credentials"]
+  region              = "ap-southeast-2"
+  profile             = "openjudge"
+  shared_config_files = ["${path.module}/aws-login-config"]
 
   default_tags {
     tags = {
-      Course     = "CSSE6400"
-      Name       = "CoughOverflow"
+      Project    = "OpenJudge"
+      Name       = "OpenJudge"
       Automation = "Terraform"
     }
   }
 }
 
-# ECR Token
-data "aws_ecr_authorization_token" "ecr_token" {}
-
-provider "docker" {
-  registry_auth {
-    address  = data.aws_ecr_authorization_token.ecr_token.proxy_endpoint
-    username = data.aws_ecr_authorization_token.ecr_token.user_name
-    password = data.aws_ecr_authorization_token.ecr_token.password
-  }
-}
-
 locals {
   database_username = "postgres"
-  database_password = "foobarbaz2025"
   database_name     = "coughoverflow"
-}
-
-data "aws_iam_role" "lab" {
-  name = "LabRole"
+  image_fingerprint = sha256(join("", concat(
+    [for file in sort(fileset(path.module, "app/**")) : "${file}:${filesha256("${path.module}/${file}")}" if !can(regex("__pycache__|\\.pyc$", file))],
+    [for file in ["dockerfile", "pyproject.toml", "run.py"] : "${file}:${filesha256("${path.module}/${file}")}"]
+  )))
+  image_tag = substr(local.image_fingerprint, 0, 12)
 }
 
 data "aws_vpc" "default" {
   default = true
 }
 
-data "aws_subnets" "private" {
+data "aws_subnets" "public" {
   filter {
     name   = "vpc-id"
     values = [data.aws_vpc.default.id]
@@ -60,12 +50,13 @@ data "aws_subnets" "private" {
 resource "aws_security_group" "alb_sg" {
   name        = "alb-sg"
   description = "Allow HTTP from internet"
+  vpc_id      = data.aws_vpc.default.id
 
   ingress {
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [var.allowed_http_cidr]
   }
 
   egress {
@@ -80,6 +71,7 @@ resource "aws_security_group" "alb_sg" {
 resource "aws_security_group" "ecs_sg" {
   name        = "ecs-sg"
   description = "Allow traffic from ALB"
+  vpc_id      = data.aws_vpc.default.id
 
   ingress {
     from_port       = 8080
@@ -100,64 +92,34 @@ resource "aws_security_group" "ecs_sg" {
 
 resource "aws_ecs_cluster" "coughoverflow" {
   name = "coughoverflow"
+
+  setting {
+    name  = "containerInsights"
+    value = "enabled"
+  }
 }
 
 resource "aws_ecr_repository" "coughoverflow" {
   name = "coughoverflow"
 }
 
-resource "docker_image" "coughoverflow" {
-  name = "${aws_ecr_repository.coughoverflow.repository_url}:latest"
-  build {
-    context = "."
-  }
-}
+resource "terraform_data" "image_push" {
+  triggers_replace = [local.image_fingerprint]
+  depends_on       = [aws_ecr_repository.coughoverflow]
 
-resource "docker_registry_image" "coughoverflow" {
-  name = docker_image.coughoverflow.name
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.coughoverflow.repository_url)[0]}
+      docker build -f dockerfile -t ${aws_ecr_repository.coughoverflow.repository_url}:${local.image_tag} .
+      docker push ${aws_ecr_repository.coughoverflow.repository_url}:${local.image_tag}
+    EOT
+  }
 }
 
 resource "aws_cloudwatch_log_group" "logs" {
   name              = "/ecs/coughoverflow"
   retention_in_days = 7
-}
-
-# Load Balancer
-resource "aws_lb" "alb" {
-  name               = "coughoverflow-alb"
-  internal           = false
-  load_balancer_type = "application"
-  subnets            = data.aws_subnets.private.ids
-  security_groups    = [aws_security_group.alb_sg.id]
-}
-
-resource "aws_lb_target_group" "tg" {
-  name        = "coughoverflow-tg"
-  port        = 8080
-  protocol    = "HTTP"
-  vpc_id      = data.aws_vpc.default.id
-  target_type = "ip"
-
-  health_check {
-    path                = "/api/v1/health"
-    protocol            = "HTTP"
-    port                = "8080"
-    interval            = 10
-    timeout             = 5
-    healthy_threshold   = 2
-    unhealthy_threshold = 2
-  }
-}
-
-resource "aws_lb_listener" "listener" {
-  load_balancer_arn = aws_lb.alb.arn
-  port              = "80"
-  protocol          = "HTTP"
-
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.tg.arn
-  }
 }
 
 resource "aws_ecs_task_definition" "coughoverflow" {
@@ -166,13 +128,17 @@ resource "aws_ecs_task_definition" "coughoverflow" {
   requires_compatibilities = ["FARGATE"]
   cpu                      = 1024
   memory                   = 2048
-  execution_role_arn       = data.aws_iam_role.lab.arn
-  task_role_arn      = data.aws_iam_role.lab.arn 
+  execution_role_arn       = aws_iam_role.ecs_execution.arn
+  task_role_arn            = aws_iam_role.ecs_task.arn
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
 
   container_definitions = jsonencode([
     {
       name  = "coughoverflow",
-      image = docker_image.coughoverflow.name,
+      image = "${aws_ecr_repository.coughoverflow.repository_url}:${local.image_tag}",
       portMappings = [
         {
           containerPort = 8080,
@@ -182,21 +148,50 @@ resource "aws_ecs_task_definition" "coughoverflow" {
 
       environment = [
         {
-          name  = "DATABASE_URL"
-          value = "postgresql://${local.database_username}:${local.database_password}@${aws_db_instance.postgres.address}:${aws_db_instance.postgres.port}/${aws_db_instance.postgres.db_name}"
+          name  = "DB_SECRET_ARN"
+          value = aws_db_instance.postgres.master_user_secret[0].secret_arn
+        },
+        {
+          name  = "DB_HOST"
+          value = aws_db_instance.postgres.address
+        },
+        {
+          name  = "DB_PORT"
+          value = tostring(aws_db_instance.postgres.port)
+        },
+        {
+          name  = "DB_NAME"
+          value = local.database_name
+        },
+        {
+          name  = "AWS_REGION"
+          value = "ap-southeast-2"
+        },
+        {
+          name  = "DB_POOL_SIZE"
+          value = "3"
+        },
+        {
+          name  = "DB_MAX_OVERFLOW"
+          value = "1"
         }
       ],
-      
+      secrets = [{
+        name      = "SECRET_KEY"
+        valueFrom = aws_secretsmanager_secret.app_secret.arn
+      }],
+
       logConfiguration = {
         logDriver = "awslogs",
         options = {
           awslogs-group         = aws_cloudwatch_log_group.logs.name,
-          awslogs-region        = "us-east-1",
+          awslogs-region        = "ap-southeast-2",
           awslogs-stream-prefix = "ecs"
         }
       }
     }
   ])
+  depends_on = [terraform_data.image_push, aws_secretsmanager_secret_version.app_secret, aws_iam_role_policy_attachment.ecs_execution, aws_iam_role_policy.ecs_execution_secrets]
 }
 
 resource "aws_ecs_service" "coughoverflow" {
@@ -207,22 +202,23 @@ resource "aws_ecs_service" "coughoverflow" {
   launch_type     = "FARGATE"
 
   network_configuration {
-    subnets          = data.aws_subnets.private.ids
+    subnets          = data.aws_subnets.public.ids
     security_groups  = [aws_security_group.ecs_sg.id]
     assign_public_ip = true
   }
 
   load_balancer {
-    target_group_arn = aws_lb_target_group.tg.arn
+    target_group_arn = aws_lb_target_group.openjudge_web.arn
     container_name   = "coughoverflow"
     container_port   = 8080
   }
 
-  depends_on = [aws_lb_listener.listener]
+  depends_on = [aws_lb_listener.openjudge, aws_iam_role_policy.ecs_task_access]
 }
 
 # 输出 ALB DNS 名称写入 api.txt
 resource "local_file" "api_url" {
-  content  = "http://${aws_lb.alb.dns_name}"
-  filename = "./api.txt"
+  content         = "http://${aws_lb.openjudge.dns_name}"
+  filename        = "./api.txt"
+  file_permission = "0644"
 }
