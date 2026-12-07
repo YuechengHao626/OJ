@@ -83,7 +83,7 @@ The problem and its test cases are visible to students. Each completed submissio
 
 The `OpenJudge/test/` directory contains API authentication, validation, and judge integration checks. The current burst scenario is [`k6_1000_burst.js`](OpenJudge/test/k6_1000_burst.js); its [run report](OpenJudge/test/results/k6_1000_2026-12-07.md) and [sanitized k6 summary](OpenJudge/test/results/k6_1000_2026-12-07.json) record the AWS Sydney test on **7 December 2026**.
 
-The k6 scenario creates and logs in 1,000 distinct users before measurement. Each user submits one correct solution to problem 1. The requests begin within **415 ms** of one another. k6 checks the HTTP 201 response and submission ID, then queries the result every 10 seconds until it is complete. Account setup is excluded from submission latency. This run did not measure 1,000 simultaneous SSE connections.
+The k6 scenario creates and logs in 1,000 distinct users. Each user submits one correct solution to problem 1. The requests begin within **415 ms** of one another. k6 checks the HTTP 201 response and submission ID, then queries the result every 10 seconds until it is complete.
 
 | Measure | Observed result |
 | --- | ---: |
