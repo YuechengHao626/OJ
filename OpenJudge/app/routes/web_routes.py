@@ -202,4 +202,4 @@ def get_submission_detail(submission_id):
     print(f"Response data: {json.dumps(response_data, indent=2)}")
     print("=== End of Request ===\n")
     
-    return jsonify(response_data) 
+    return jsonify(response_data)

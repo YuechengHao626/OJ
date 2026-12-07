@@ -6,21 +6,31 @@ from app.models import db
 from app.models.analysis_task import AnalysisTask
 from app import create_app
 from datetime import datetime
+from functools import lru_cache
 from app.utils.judge import judge_submission
+from sqlalchemy import text
+
+
+@lru_cache(maxsize=1)
+def get_worker_app():
+    return create_app()
+
+
+def notify_submission(submission_id, result):
+    if db.engine.dialect.name == 'postgresql':
+        db.session.execute(
+            text("SELECT pg_notify('submission_updates', :payload)"),
+            {'payload': json.dumps({'id': submission_id, 'result': result})}
+        )
 
 # Celery 配置
 celery = Celery('coughoverflow')
-celery.conf.broker_url = 'sqs://'
+celery.conf.broker_url = os.getenv("CELERY_BROKER_URL", "sqs://")
 celery.conf.task_default_queue = "celery"
 celery.conf.broker_transport_options = {
-    "region": "us-east-1"
+    "region": os.getenv("AWS_REGION", "ap-southeast-2")
 }
-
-raw_db_url = os.environ.get("DATABASE_URL", "")
-if raw_db_url.startswith("postgresql://"):
-    celery.conf.result_backend = raw_db_url.replace("postgresql://", "db+postgresql://", 1)
-else:
-    celery.conf.result_backend = raw_db_url
+celery.conf.task_ignore_result = True
 
 @celery.task(name='process_judge', bind=True)
 def process_judge(self, submission_id: str, problem_id: str, user_code: str):
@@ -45,7 +55,7 @@ def process_judge(self, submission_id: str, problem_id: str, user_code: str):
             final_result = "error"
         
         # 更新数据库
-        app = create_app()
+        app = get_worker_app()
         with app.app_context():
             task = db.session.get(AnalysisTask, submission_id)
             if task:
@@ -66,6 +76,7 @@ def process_judge(self, submission_id: str, problem_id: str, user_code: str):
                 task.updated_at = datetime.utcnow()
                 task.testcase_result = testcase_result
                 task.stdout = json.dumps(judge_output)  # 将judge输出作为stdout
+                notify_submission(submission_id, db_status)
             db.session.commit()
         
         return {
@@ -90,13 +101,14 @@ def process_judge(self, submission_id: str, problem_id: str, user_code: str):
             }]
         }
         
-        app = create_app()
+        app = get_worker_app()
         with app.app_context():
             task = db.session.get(AnalysisTask, submission_id)
             if task:
                 task.result = final_result
                 task.stdout = f"Internal error: {str(e)}"
                 task.testcase_result = json.dumps(judge_output)  # 保存完整的judge_output
+                notify_submission(submission_id, final_result)
                 db.session.commit()
         
         self.update_state(state='FAILURE')

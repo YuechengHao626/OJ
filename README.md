@@ -1,314 +1,108 @@
-# OpenJudge - 面向教育和自主学习的在线判题平台
+# OpenJudge
 
+OpenJudge 是面向教学和自主学习的在线判题平台。学生可以查看所有测试用例，对比预期输出与实际输出，并根据逐项反馈改进解法。当前 MVP 仅支持 Python 代码提交。
 
-## 项目简介
+## 在线体验
 
-OpenJudge是一个专为教育设计的在线判题平台，致力于解决现有竞赛编程平台不利于使用者自我检查和纠正的特性。与LeetCode、Codeforces等传统平台不同，这些平台为了防作弊而隐藏测试用例，而我们的系统**完全公开所有测试用例**，让学生能够清楚看到每个测试点的具体情况。目前这个MVP版本仅支持**Python**编程。
+**访问地址：**[AWS 悉尼区域的 OpenJudge](http://openjudge-alb-327777848.ap-southeast-2.elb.amazonaws.com/)
 
-这种完全透明的设计让学生能够：
-- **从失败中学习** - 清楚看到哪些测试用例没有通过
-- **高效调试** - 对比期望输出与实际输出，快速定位问题
-- **提升解题能力** - 通过详细的反馈不断改进代码
-- **掌握边界情况** - 了解可能遗漏的特殊情况
+体验账号：`CSSE6400` / `qimojiayou`
 
-平台延续了经典的在线判题模式，但更注重学习效果而非竞技排名。
+选择题目后，提交从标准输入读取数据、向标准输出打印答案的 Python 代码。判题完成后，页面会自动显示结果，无需手动刷新。目前使用的是 ALB 的 HTTP 地址；`openjudge` 是负载均衡器名称，不是自定义域名。
 
-## 🚀 在线体验
+## 系统架构
 
-**平台地址**: [http://coughoverflow-alb-1348614147.us-east-1.elb.amazonaws.com/](http://coughoverflow-alb-1348614147.us-east-1.elb.amazonaws.com/)
-
-**体验账号:**
-- **用户名**: `CSSE6400`
-- **密码**: `qimojiayou`
-
-使用上述账号即可体验平台功能，提交代码解题，感受这个以教学和自我学习及纠正为核心的在线判题环境。
-
-**注意：目前尚未支持websocket，每次提交后需刷新看到结果**
-
-## 📁 项目结构
-
-```
-2025_P4_OpenJudge/
-├── OpenJudge/                    # 主程序目录
-│   ├── app/                      # Flask应用核心
-│   │   ├── models/              # 数据模型 (用户、题目、提交)
-│   │   ├── routes/              # API接口和路由处理
-│   │   ├── tasks.py             # Celery异步判题任务
-│   │   ├── utils/               # 工具函数
-│   │   └── __init__.py          # Flask应用工厂
-│   ├── test/                    # 测试套件
-│   │   ├── test_basic.py        # 基础功能测试
-│   │   ├── test_judge_integration.py  # 判题系统集成测试
-│   │   ├── test_validation.py   # 参数验证和安全测试
-│   │   ├── k6_performance_test.js     # k6性能测试
-│   │   ├── run_performance_test.sh    # 性能测试运行器
-│   │   ├── test.sh              # 一键测试脚本
-│   │   └── auth_helper.py       # 认证测试工具
-│   │
-│   ├── *.tf                     # Terraform基础设施文件
-│   │   ├── main.tf              # AWS核心基础设施 (ECS, ALB, VPC)
-│   │   ├── rds.tf               # PostgreSQL数据库配置
-│   │   ├── sqs.tf               # SQS消息队列配置
-│   │   ├── celery.tf            # Celery工作器配置
-│   │   └── autoscaling.tf       # 自动扩缩容配置
-│   ├── deploy.sh                # 一键部署脚本
-│   ├── dockerfile               # 容器镜像配置
-│   ├── docker-compose.yml       # 本地开发环境（本地测试中使用redis作为消息队列）
-│   ├── pyproject.toml           # Python依赖配置
-│   └── credentials              # AWS认证信息 (需手动创建)
-└── README.md                    # 项目说明文档
+```mermaid
+flowchart LR
+    Browser[浏览器] --> ALB[应用负载均衡器]
+    ALB --> Web[Flask Web / API]
+    ALB --> SSE[异步 SSE 服务]
+    Web --> RDS[(私有 PostgreSQL RDS)]
+    Web --> SQS[SQS 队列]
+    SQS --> Worker[Celery 判题 Worker]
+    Worker --> RDS
+    SSE --> RDS
+    SSE --> Browser
 ```
 
-**核心模块:**
-- **`app/`**: 采用MVC架构的Flask主应用
-- **`test/`**: 包含云部署验证和安全测试的完整测试套件
-- **`*.tf`**: 基于Terraform的AWS基础设施代码
-- **`deploy.sh`**: 自动化部署流程
-- **`docker-compose.yml`**: 本地开发环境 (主分支为云版本，不使用此配置)
+Flask 服务负责页面、API 和身份认证。用户提交代码后，Web 服务先写入状态为 `pending` 的记录，再通过 Celery 把判题任务送入 SQS，随后返回 HTTP 201 和提交 ID。独立的 Worker 运行测试用例并保存判题结果。异步 SSE 服务通过 PostgreSQL 通知和定期核对把结果推送给浏览器；API 也保留了结果查询接口。
 
-## 部署说明
+三个 ECS Fargate 服务分别扩容：
 
-### 技术架构
-- **后端框架**: Flask (REST API)
-- **身份认证**: JSON Web Token (JWT)
-- **任务队列**: Celery 
-- **消息中间件**: AWS SQS
-- **数据存储**: PostgreSQL (AWS RDS)
-- **负载均衡**: AWS应用负载均衡器 (ALB)
-- **弹性伸缩**: ECS服务自动扩缩容
-- **基础设施**: Terraform + Docker + AWS服务
+| 服务 | 扩容指标 | 配置范围 |
+| --- | --- | --- |
+| Flask Web | ALB 每个目标的请求量，目标为每分钟约 100 次 | 1–4 个任务 |
+| Celery 判题 Worker | SQS 可见消息数除以运行中的 Worker 数，目标为每个 Worker 积压约 10 条；70% CPU 使用率是辅助指标 | 1–8 个任务 |
+| 异步 SSE | 活跃连接数，目标为每个任务约 400 条 | 2–4 个任务 |
 
-```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Flask Web     │    │  SQS Message    │    │ Celery Worker   │
-│      API        │◄──►│     Broker      │◄──►│   (Async)       │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-         │                                              
-         │                                              
-         ▼                                              
-┌─────────────────┐                          
-│ PostgreSQL (RDS)│                          
-│   (Database)    │                          
-└─────────────────┘                          
-```
-**注意**: 与本地版本不同，云版本中我们移除了判题沙箱机制。原本计划通过ECS RunTask实现容器化判题来隔离用户代码，但在实际部署中发现，每次提交都启动新容器会带来无法接受的延迟。因此，我们改为直接在Celery工作进程中执行判题，在安全性和性能之间找到了平衡点。详细的技术决策分析请参考项目报告。若未来迁移到ec2，可使用其他更好方式（如linux自带隔离机制）实现隔离。
+Web 服务用请求量近似反映数据库和队列 I/O 压力；判题服务主要根据队列积压和 CPU 压力扩容。PostgreSQL 实例不开放公网访问，仅允许 ECS 任务安全组连接。
 
-### 分支管理
-考虑到本地和云端环境的配置差异，我们采用双分支策略：
-- **`main` 分支**: 云部署的生产版本，包含完整的AWS基础设施和端点测试 （英文说明）
-- **`CN` 分支**: 云部署的生产版本，包含完整的AWS基础设施和端点测试（中文版说明）
-- **`local` 分支**: 暂未上传github
+## 仓库结构
 
-### 云端部署 (main分支)
-
-1. **进入项目目录:**
-   ```bash
-   cd OpenJudge/
-   ```
-
-2. **配置AWS认证:**
-   创建`credentials`文件，填入您的AWS认证信息:
-   ```ini
-   [default]
-   aws_access_key_id=YOUR_KEY
-   aws_secret_access_key=YOUR_SECRET
-   aws_session_token=YOUR_SESSION_TOKEN
-   ```
-
-3. **一键部署:**
-   ```bash
-   ./deploy.sh
-   ```
-
-部署脚本会自动完成:
-- 初始化并更新Terraform模块
-- 部署完整的AWS基础设施
-- 部署完成后输出API访问地址
-
-**建议使用Ubuntu系统进行AWS部署，避免潜在的兼容性问题。** 
-
-## 使用指南
-
-### 平台特色
-
-OpenJudge采用经典的ACM/ICPC在线判题模式，与LeetCode等平台有明显区别：
-- 学生需要为编程题目提交完整的源代码
-- 系统会运行多个测试用例来验证代码
-- 每个测试用例都会给出详细的结果(PASS/FAIL/ERROR)和输出对比
-- **代码必须从标准输入读取数据，向标准输出打印结果**
-- **目前仅支持Python语言**
-
-
-### 题目示例
-
-**题目1: 奇偶判断**
-
-**题目描述**: 给定一个整数，判断它是奇数还是偶数。如果是偶数输出'even'，奇数输出'odd'。
-
-**输入样例:**
-```
-3
+```text
+OpenJudge/
+├── app/                 Flask 应用、判题任务和异步 SSE 服务
+├── test/                API 测试和 k6 压测场景
+├── autoscaling.tf       Web、Worker 和 SSE 的独立扩容策略
+├── main.tf              AWS 配置、ECS 集群、Web 服务和镜像构建
+├── celery.tf            判题 Worker 服务
+├── sse.tf               结果推送服务
+├── openjudge_alb.tf     公网 ALB 和路由
+├── rds.tf               私有 PostgreSQL 数据库
+├── sqs.tf               判题队列
+├── deploy.sh            Terraform 部署脚本
+└── dockerfile           共用的应用镜像
 ```
 
-**输出样例:**
-```
-odd
+## 部署到 AWS
+
+Terraform 配置使用 **AWS `ap-southeast-2`（悉尼）**，并从本地 `OpenJudge/aws-login-config` 读取名为 `openjudge` 的 AWS CLI 配置。该凭据配置文件不会提交到 Git；请为自己的 AWS 账号创建此文件，并确保 AWS CLI 也能使用同一配置。部署过程会用 Docker 构建 ARM64 镜像并推送到 ECR。需要准备 AWS CLI、Docker 和 Terraform。执行前请检查资源配置和预估费用。
+
+```bash
+cd OpenJudge
+terraform init
+terraform plan
+terraform apply
+cat api.txt
 ```
 
-**参考代码 (Python):**
+也可以使用 `deploy.sh`，它会执行初始化和 `terraform apply -auto-approve`。Terraform 会创建 ALB、三个 ECS 服务、ECR、SQS、私有 RDS、IAM、Secrets Manager，以及 CloudWatch 指标和日志。目前 ALB 使用 80 端口提供 HTTP 服务。
+
+## 使用判题系统
+
+解法从 `stdin` 读取输入，并把答案打印到 `stdout`。例如，题目 1 要求判断整数的奇偶性：
+
 ```python
 n = int(input())
 print('even' if n % 2 == 0 else 'odd')
 ```
 
-**题目2: 阿姆斯特朗数**
+学生可以看到题目和测试用例。判题完成后，页面展示总判定和各测试用例的反馈。浏览器通过 SSE 接收完成通知，不需要手动刷新。
 
-**题目描述**: 判断一个3位数是否为阿姆斯特朗数。如果是输出'yes'，否则输出'no'。
+## 测试与性能验证
 
-**输入样例:**
-```
-153
-```
+`OpenJudge/test/` 包含 API 认证、参数验证和判题集成测试。当前的突发提交场景在 [`k6_1000_burst.js`](OpenJudge/test/k6_1000_burst.js)；[压测报告](OpenJudge/test/results/k6_1000_2026-12-07.md)和[脱敏汇总](OpenJudge/test/results/k6_1000_2026-12-07.json)记录了 **2026 年 12 月 7 日**在 AWS 悉尼区域的测试。
 
-**输出样例:**
-```
-yes
-```
+k6 先创建并登录 1000 个独立账号，再让每人向题目 1 提交一次正确代码。所有提交请求在 **415 毫秒内启动**。脚本先检查 HTTP 201 和提交 ID，之后每 10 秒查询一次判题结果。账号准备过程不计入提交接口耗时。本次没有测试线上 1000 条同时建立的 SSE 连接。
 
-**参考代码 (Python):**
-```python
-def is_armstrong_number(n):
-    # 检查是否为3位数
-    if not (100 <= n <= 999):
-        return "no"
+| 指标 | 实测结果 |
+| --- | ---: |
+| 提交成功 / 最终判题为 `ok` | **均为 1000/1000** |
+| 丢失的迭代 | **0** |
+| 提交接口响应时间 | **平均 2.53 秒；p95 为 4.35 秒** |
+| 从提交到查询到结果 | **平均 3 分 36 秒；p95 为 5 分 50 秒** |
+| 全程 HTTP 请求 | **24,013 次**；包含账号准备、提交和结果轮询，整体平均 **43.2 req/s** |
+| 失败的 HTTP 请求 | **4/24,013**；后续查询恢复，所有提交最终完成 |
 
-    # 转换为字符串便于处理各位数字
-    s_n = str(n)
+为了接住瞬时流量，测试前将 Web 预热至 4 个任务。判题 Worker 从 1 个任务起步，在 SQS 积压告警触发后自动扩至 8 个；告警约在提交开始 **4 分 55 秒后**触发。测试结束时队列已清空。上述判题完成时间包含最多约 10 秒的轮询等待。
 
-    # 计算各位数字的立方和
-    sum_of_cubes = int(s_n[0]) ** 3 + int(s_n[1]) ** 3 + int(s_n[2]) ** 3
+在自己控制的部署上重跑测试时，指定地址和测试账号使用的临时密码：
 
-    # 判断是否为阿姆斯特朗数
-    if sum_of_cubes == n:
-        return "yes"
-    else:
-        return "no"
-
-# 读取输入并输出结果
-n = int(input())
-print(is_armstrong_number(n))
-```
-
-![Successful Test Result](/model/frontend_result.jpg)
-
-
-## 测试体系
-
-### 云端测试 (main分支)
-`OpenJudge/test/`目录包含了完整的测试套件，涵盖端点集成、参数验证和性能测试:
-- API身份认证和权限控制
-- 题目提交完整流程  
-- 判题执行和结果反馈
-- 数据持久化和查询
-- 用户隔离和访问控制
-- 输入验证和安全防护
-- 系统性能和负载测试
-
-**测试文件说明:**
-- **`test_basic.py`**: 基础功能测试，包括系统健康检查和用户认证
-- **`test_judge_integration.py`**: 判题系统集成测试，覆盖各种代码场景
-- **`test_validation.py`**: 安全验证测试，包含:
-  - 用户注册/登录字段验证
-  - 必填字段缺失检测
-  - 数据类型错误处理
-  - 代码长度限制 (50KB)
-  - 危险代码模式识别 (import os, eval, exec等)
-  - JSON格式错误处理
-  - 未授权访问拦截
-- **`k6_performance_test.js`**: k6负载测试脚本
-- **`run_performance_test.sh`**: 性能测试执行器
-- **`test.sh`**: 一键运行所有测试套件
-- **`auth_helper.py`**: 认证测试辅助工具
-
-**三层测试架构:**
-1. **基础层**: 系统健康检查和用户认证
-2. **集成层**: 完整的判题流程验证  
-3. **安全层**: 输入验证和安全防护
-
-详细测试说明请查看测试目录中的README.md。如需更深入的内部测试，请切换到local分支。
-
-#### k6性能测试
-我们使用k6工具进行全面的性能测试，模拟真实的学术使用场景，验证系统在高并发情况下的稳定性。
-
-**执行性能测试:**
 ```bash
-cd OpenJudge/test
-
-# 安装k6 (如未安装)
-# macOS: brew install k6
-# Ubuntu: sudo apt-get install k6
-# Windows: choco install k6
-
-# 执行性能测试并保存结果
-./run_performance_test.sh
+cd OpenJudge
+k6 run -e BASE_URL=http://YOUR_ALB_ADDRESS -e TEST_PASSWORD=YOUR_TEST_PASSWORD test/k6_1000_burst.js
 ```
 
-**执行功能测试:**
-```bash
-cd OpenJudge/test
-./test.sh
-```
-如需自行部署服务，请替换测试脚本中的URL地址，并安装requests库。
+## 当前范围
 
-测试脚本会自动执行基础功能和集成测试，全面验证云端部署的稳定性。
-
-### 本地测试 (local分支)
-考虑到本地和云端环境的配置差异，我们采用双分支策略。local分支专门用于本地开发，支持更全面的内部功能测试。本地开发时，可执行以下命令进行内部测试：
-```bash
-./build_and_test.sh
-```
-该命令会自动构建Docker镜像，并在本地环境中运行所有单元测试和集成测试。
-
-所有测试脚本和说明文档位于OpenJudge/localtest目录：
-```bash
-cd OpenJudge/localtest 
-```
-
-该命令会运行完整的测试套件，包括核心功能的单元测试和本地环境的集成测试，内部会调用OpenJudge/test/目录中的测试脚本。
-
-
-
----
-
-
-## 🔒 安全防护
-
-OpenJudge平台采用多层安全防护机制，确保用户数据安全和系统稳定运行：
-
-### 身份认证与会话管理
-- **HTTP-only Cookies**: JWT令牌存储在HTTP-only cookies中，有效防止XSS攻击
-- **安全Cookie策略**: 设置`SameSite=Lax`属性，防范CSRF攻击
-- **密码加密**: 采用bcrypt算法和独立盐值对用户密码进行加密存储
-- **令牌时效**: 认证令牌24小时自动失效，确保安全性
-
-### 代码执行安全
-- **输入验证**: 所有用户输入都经过严格验证和过滤
-- **危险代码检测**: 自动识别并拦截潜在的安全风险代码:
-  - 文件系统操作 (`import os`, `open()`, `file()`)
-  - 网络通信 (`import socket`, `import requests`)
-  - 系统调用 (`import subprocess`, `eval()`, `exec()`)
-  - 文件删除操作 (`rmdir`, `remove`, `delete`)
-
-### API接口安全
-- **请求校验**: 所有API接口都进行JSON格式和参数类型验证
-- **权限控制**: 受保护接口需要有效的JWT令牌认证
-- **错误处理**: 采用安全的错误信息，避免泄露系统敏感信息
-
-**安全说明**: 虽然为了性能考虑移除了容器化沙箱，但我们通过全面的输入验证和危险代码检测机制来保障系统安全。
-
-
-
-
-
-
-
+OpenJudge 是教学用途的 MVP，目前仅支持 Python，线上 ALB 使用 HTTP。系统实现了身份认证与请求参数验证，但判题执行没有针对不可信代码的独立沙箱。

@@ -81,7 +81,7 @@ export const stressTestConfig = {
 // CUSTOM BASE URLS FOR DIFFERENT ENVIRONMENTS
 // =============================================================================
 export const environments = {
-  production: 'http://coughoverflow-alb-1348614147.us-east-1.elb.amazonaws.com',
+  production: 'Set BASE_URL to the current OpenJudge deployment URL',
   staging: 'http://staging.openjudge.example.com',
   local: 'http://localhost:5000',
   development: 'http://dev.openjudge.example.com',
@@ -176,4 +176,4 @@ const quickResubmissions = new Counter('quick_resubmissions');
 // Track system performance under academic load
 const peakHourPerformance = new Trend('peak_hour_response_time');
 const concurrentUserHandling = new Trend('concurrent_user_capacity');
-*/ 
+*/

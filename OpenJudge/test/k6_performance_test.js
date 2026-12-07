@@ -20,8 +20,8 @@ import { Rate, Trend, Counter } from 'k6/metrics';
 // CONFIGURATION
 // =============================================================================
 
-// Target URL - Replace with your OpenJudge deployment
-const BASE_URL = 'http://coughoverflow-alb-1348614147.us-east-1.elb.amazonaws.com';
+// Set BASE_URL explicitly for a deployed environment.
+const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:8080';
 
 // Test configuration for academic peak usage simulation
 export let options = {
@@ -389,4 +389,4 @@ export function teardown(data) {
   console.log('   - http_req_failed: Error rate');
   console.log('   - submission_success_rate: Submission success rate');
   console.log('   - submission_duration: Time to process submissions');
-} 
+}
