@@ -10,6 +10,17 @@ Demo account: `CSSE6400` / `qimojiayou`
 
 Choose a problem, submit Python code that reads from standard input and writes to standard output, and watch the result appear without refreshing the page. The site currently uses the ALB's HTTP address; `openjudge` is the load balancer name, not a custom domain.
 
+## Usage
+
+Solutions read input from `stdin` and print their answer to `stdout`. For example, problem 1 asks whether an integer is odd or even:
+
+```python
+n = int(input())
+print('even' if n % 2 == 0 else 'odd')
+```
+
+The problem and its test cases are visible to students. Each completed submission shows the verdict and per-test feedback. The browser receives completion updates through SSE, so a manual refresh is unnecessary.
+
 ## How it works
 
 ```mermaid
@@ -67,17 +78,6 @@ cat api.txt
 ```
 
 `deploy.sh` wraps initialization and `terraform apply -auto-approve` if you prefer the one-command path. Terraform creates the ALB, three ECS services, ECR repository, SQS queue, private RDS database, IAM roles, Secrets Manager entries, and CloudWatch metrics and logs. The ALB currently serves HTTP on port 80.
-
-## Use the judge
-
-Solutions read input from `stdin` and print their answer to `stdout`. For example, problem 1 asks whether an integer is odd or even:
-
-```python
-n = int(input())
-print('even' if n % 2 == 0 else 'odd')
-```
-
-The problem and its test cases are visible to students. Each completed submission shows the verdict and per-test feedback. The browser receives completion updates through SSE, so a manual refresh is unnecessary.
 
 ## Testing and performance
 
