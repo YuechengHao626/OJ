@@ -1,13 +1,13 @@
 # OpenJudge 测试
 
-此目录包含云部署的 API 检查和 k6 压测场景。线上架构与部署说明见[项目 README](../../README.md)。
+此目录包含云部署的 API 检查和 k6 压测场景。线上架构与部署说明见[项目 README](../README.md)。
 
 ## 当前 1000 人压测场景
 
 [`k6_1000_burst.js`](k6_1000_burst.js)先创建并登录独立账号，再让每人提交一次代码。脚本分别统计提交是否被接受、提交接口响应时间，以及每 10 秒查询一次直到判题完成的总耗时。本场景没有建立 1000 条 SSE 连接。
 
 ```bash
-cd OpenJudge
+cd OJ
 k6 run -e BASE_URL=http://YOUR_ALB_ADDRESS -e TEST_PASSWORD=YOUR_TEST_PASSWORD test/k6_1000_burst.js
 ```
 

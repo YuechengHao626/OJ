@@ -40,7 +40,7 @@ Web 服务用请求量近似反映数据库和队列 I/O 压力；判题服务�
 ## 仓库结构
 
 ```text
-OpenJudge/
+OJ/
 ├── app/                 Flask 应用、判题任务和异步 SSE 服务
 ├── test/                API 测试和 k6 压测场景
 ├── autoscaling.tf       Web、Worker 和 SSE 的独立扩容策略
@@ -56,10 +56,10 @@ OpenJudge/
 
 ## 部署到 AWS
 
-Terraform 配置使用 **AWS `ap-southeast-2`（悉尼）**，并从本地 `OpenJudge/aws-login-config` 读取名为 `openjudge` 的 AWS CLI 配置。该凭据配置文件不会提交到 Git；请为自己的 AWS 账号创建此文件，并确保 AWS CLI 也能使用同一配置。部署过程会用 Docker 构建 ARM64 镜像并推送到 ECR。需要准备 AWS CLI、Docker 和 Terraform。执行前请检查资源配置和预估费用。
+Terraform 配置使用 **AWS `ap-southeast-2`（悉尼）**，并从本地 `aws-login-config` 读取名为 `openjudge` 的 AWS CLI 配置。该凭据配置文件不会提交到 Git；请为自己的 AWS 账号创建此文件，并确保 AWS CLI 也能使用同一配置。部署过程会用 Docker 构建 ARM64 镜像并推送到 ECR。需要准备 AWS CLI、Docker 和 Terraform。执行前请检查资源配置和预估费用。
 
 ```bash
-cd OpenJudge
+cd OJ
 terraform init
 terraform plan
 terraform apply
@@ -81,7 +81,7 @@ print('even' if n % 2 == 0 else 'odd')
 
 ## 测试与性能验证
 
-`OpenJudge/test/` 包含 API 认证、参数验证和判题集成测试。当前的突发提交场景在 [`k6_1000_burst.js`](OpenJudge/test/k6_1000_burst.js)；[压测报告](OpenJudge/test/results/k6_1000_2026-12-07.md)和[脱敏汇总](OpenJudge/test/results/k6_1000_2026-12-07.json)记录了 **2026 年 12 月 7 日**在 AWS 悉尼区域的测试。
+`test/` 包含 API 认证、参数验证和判题集成测试。当前的突发提交场景在 [`k6_1000_burst.js`](test/k6_1000_burst.js)；[压测报告](test/results/k6_1000_2026-12-07.md)和[脱敏汇总](test/results/k6_1000_2026-12-07.json)记录了 **2026 年 12 月 7 日**在 AWS 悉尼区域的测试。
 
 k6 先创建并登录 1000 个独立账号，再让每人向题目 1 提交一次正确代码。所有提交请求在 **415 毫秒内启动**。脚本先检查 HTTP 201 和提交 ID，之后每 10 秒查询一次判题结果。
 
@@ -99,7 +99,7 @@ k6 先创建并登录 1000 个独立账号，再让每人向题目 1 提交一�
 在自己控制的部署上重跑测试时，指定地址和测试账号使用的临时密码：
 
 ```bash
-cd OpenJudge
+cd OJ
 k6 run -e BASE_URL=http://YOUR_ALB_ADDRESS -e TEST_PASSWORD=YOUR_TEST_PASSWORD test/k6_1000_burst.js
 ```
 
