@@ -4,11 +4,11 @@ OpenJudge is an online judge for teaching and self study. Students can inspect e
 
 ## Try it
 
-**Live site:** [OpenJudge on AWS Sydney](http://openjudge-alb-327777848.ap-southeast-2.elb.amazonaws.com/)
+**Live site:** [OpenJudge](http://openjudge-alb-327777848.ap-southeast-2.elb.amazonaws.com/)
 
 Demo account: `CSSE6400` / `qimojiayou`
 
-Choose a problem, submit Python code that reads from standard input and writes to standard output, and watch the result appear without refreshing the page. The site currently uses the ALB's HTTP address; `openjudge` is the load balancer name, not a custom domain.
+Choose a problem, submit Python code that reads from standard input and writes to standard output, and watch the result appear without refreshing the page.
 
 ## Usage
 
