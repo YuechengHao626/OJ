@@ -94,8 +94,6 @@ The k6 scenario creates and logs in 1,000 distinct users. Each user submits one 
 | All HTTP requests in the run | **24,013**, averaging **43.2 requests/s** across setup, submission, and result polling |
 | Failed HTTP requests | **4 / 24,013**; subsequent polling recovered and every submission completed |
 
-Web was prewarmed to four tasks for the burst. The judge worker started at one task and scaled to eight after the SQS backlog alarm fired, about **4 min 55 s** after the burst began. The queue was empty at the end of the run. The 10-second polling interval is included in the observed completion times.
-
 To repeat this test against a deployment you control, provide its URL and a temporary password for the test accounts:
 
 ```bash
