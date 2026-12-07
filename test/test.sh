@@ -191,7 +191,7 @@ trap 'print_warning "Tests interrupted by user"; exit 130' INT
 # Check if running in correct directory
 if [ ! -f "test_basic.py" ] || [ ! -f "test_judge_integration.py" ] || [ ! -f "test_validation.py" ]; then
     print_error "Please run this script in the test directory"
-    print_info "Correct usage: cd OpenJudge/test && ./test.sh"
+    print_info "Correct usage: cd OJ/test && ./test.sh"
     exit 1
 fi
 

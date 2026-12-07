@@ -40,7 +40,7 @@ The Web policy uses request pressure as a proxy for its database and queue I/O. 
 ## Repository layout
 
 ```text
-OpenJudge/
+OJ/
 ├── app/                 Flask application, judge tasks, and async SSE service
 ├── test/                API tests and k6 load scenarios
 ├── autoscaling.tf       Independent Web, worker, and SSE scaling policies
@@ -56,10 +56,10 @@ OpenJudge/
 
 ## Deploy to AWS
 
-The Terraform configuration targets **AWS `ap-southeast-2` (Sydney)** and uses an AWS CLI profile named `openjudge` from a local `OpenJudge/aws-login-config` file. This credential file is intentionally excluded from Git. Create it for your own AWS account, and make the same profile available to the AWS CLI before deployment. The configuration builds an ARM64 container image with Docker and pushes it to ECR. You need AWS CLI, Docker, and Terraform. Review the resources and estimated charges before applying the configuration.
+The Terraform configuration targets **AWS `ap-southeast-2` (Sydney)** and uses an AWS CLI profile named `openjudge` from a local `aws-login-config` file. This credential file is intentionally excluded from Git. Create it for your own AWS account, and make the same profile available to the AWS CLI before deployment. The configuration builds an ARM64 container image with Docker and pushes it to ECR. You need AWS CLI, Docker, and Terraform. Review the resources and estimated charges before applying the configuration.
 
 ```bash
-cd OpenJudge
+cd OJ
 terraform init
 terraform plan
 terraform apply
@@ -81,7 +81,7 @@ The problem and its test cases are visible to students. Each completed submissio
 
 ## Testing and performance
 
-The `OpenJudge/test/` directory contains API authentication, validation, and judge integration checks. The current burst scenario is [`k6_1000_burst.js`](OpenJudge/test/k6_1000_burst.js); its [run report](OpenJudge/test/results/k6_1000_2026-12-07.md) and [sanitized k6 summary](OpenJudge/test/results/k6_1000_2026-12-07.json) record the AWS Sydney test on **7 December 2026**.
+The `test/` directory contains API authentication, validation, and judge integration checks. The current burst scenario is [`k6_1000_burst.js`](test/k6_1000_burst.js); its [run report](test/results/k6_1000_2026-12-07.md) and [sanitized k6 summary](test/results/k6_1000_2026-12-07.json) record the AWS Sydney test on **7 December 2026**.
 
 The k6 scenario creates and logs in 1,000 distinct users. Each user submits one correct solution to problem 1. The requests begin within **415 ms** of one another. k6 checks the HTTP 201 response and submission ID, then queries the result every 10 seconds until it is complete.
 
@@ -99,7 +99,7 @@ Web was prewarmed to four tasks for the burst. The judge worker started at one t
 To repeat this test against a deployment you control, provide its URL and a temporary password for the test accounts:
 
 ```bash
-cd OpenJudge
+cd OJ
 k6 run -e BASE_URL=http://YOUR_ALB_ADDRESS -e TEST_PASSWORD=YOUR_TEST_PASSWORD test/k6_1000_burst.js
 ```
 

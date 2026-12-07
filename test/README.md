@@ -1,13 +1,13 @@
 # OpenJudge tests
 
-This directory contains API checks and k6 load scenarios for the cloud deployment. The [project README](../../README.md) describes the live architecture and deployment.
+This directory contains API checks and k6 load scenarios for the cloud deployment. The [project README](../README.md) describes the live architecture and deployment.
 
 ## Current 1,000-user scenario
 
 [`k6_1000_burst.js`](k6_1000_burst.js) creates and logs in distinct users during setup, then starts one code submission per user. It records submission acceptance, submit response time, and time until a completed verdict appears in 10-second result polling. It does not open 1,000 SSE streams.
 
 ```bash
-cd OpenJudge
+cd OJ
 k6 run -e BASE_URL=http://YOUR_ALB_ADDRESS -e TEST_PASSWORD=YOUR_TEST_PASSWORD test/k6_1000_burst.js
 ```
 
