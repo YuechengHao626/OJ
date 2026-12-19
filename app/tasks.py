@@ -1,14 +1,15 @@
-import os
-import subprocess
 import json
+import os
+from datetime import datetime, timezone
+from functools import lru_cache
+
 from celery import Celery
+from sqlalchemy import update, text
+
+from app import create_app
 from app.models import db
 from app.models.analysis_task import AnalysisTask
-from app import create_app
-from datetime import datetime
-from functools import lru_cache
 from app.utils.judge import judge_submission
-from sqlalchemy import text
 
 
 @lru_cache(maxsize=1)
@@ -16,104 +17,76 @@ def get_worker_app():
     return create_app()
 
 
-def notify_submission(submission_id, result):
-    if db.engine.dialect.name == 'postgresql':
-        db.session.execute(
-            text("SELECT pg_notify('submission_updates', :payload)"),
-            {'payload': json.dumps({'id': submission_id, 'result': result})}
-        )
+def save_result(submission_id, result, judge_output):
+    """Only the first completed attempt may publish a verdict."""
+    app = get_worker_app()
+    with app.app_context():
+        payload = json.dumps(judge_output)
+        try:
+            changed = db.session.execute(
+                update(AnalysisTask)
+                .where(
+                    AnalysisTask.submission_id == submission_id,
+                    AnalysisTask.result == "pending",
+                )
+                .values(
+                    result=result,
+                    testcase_result=payload,
+                    stdout=payload,
+                    updated_at=datetime.now(timezone.utc),
+                )
+            )
+            if changed.rowcount and db.engine.dialect.name == "postgresql":
+                db.session.execute(
+                    text("SELECT pg_notify('submission_updates', :payload)"),
+                    {"payload": json.dumps({"id": submission_id, "result": result})},
+                )
+            db.session.commit()
+            return bool(changed.rowcount)
+        except Exception:
+            db.session.rollback()
+            raise
 
-# Celery 配置
-celery = Celery('coughoverflow')
+
+celery = Celery("coughoverflow")
 celery.conf.broker_url = os.getenv("CELERY_BROKER_URL", "sqs://")
 celery.conf.task_default_queue = "celery"
 celery.conf.broker_transport_options = {
     "region": os.getenv("AWS_REGION", "ap-southeast-2")
 }
 celery.conf.task_ignore_result = True
+celery.conf.worker_prefetch_multiplier = 1
 
-@celery.task(name='process_judge', bind=True)
+
+@celery.task(
+    name="process_judge",
+    bind=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+    max_retries=3,
+)
 def process_judge(self, submission_id: str, problem_id: str, user_code: str):
-    """处理判题任务"""
+    """Retry worker failures, while preserving ordinary judge verdicts."""
     try:
-        self.update_state(state='STARTED')
-        
-        # 直接调用本地判题函数，不再使用docker容器
+        app = get_worker_app()
+        with app.app_context():
+            task = db.session.get(AnalysisTask, submission_id)
+            if task is None or task.result != "pending":
+                return
+
         judge_output = judge_submission(problem_id, submission_id, user_code)
-        
-        # 确保judge_output有results字段
-        if 'results' not in judge_output:
-            judge_output['results'] = []
-        
-        # 映射状态到数据库字段
-        status = judge_output.get('status', 'err')
-        if status == 'ok':
-            final_result = "accepted"
-        elif status == 'fail':
-            final_result = "wrong_answer"
-        else:  # status == 'err'
-            final_result = "error"
-        
-        # 更新数据库
-        app = get_worker_app()
-        with app.app_context():
-            task = db.session.get(AnalysisTask, submission_id)
-            if task:
-                # 存储结果
-                testcase_result = json.dumps(judge_output)  # 保存完整的judge_output
-                
-                # 映射judge状态到数据库状态
-                status_mapping = {
-                    'ok': 'ok',  # 直接显示为PASS
-                    'fail': 'fail',
-                    'err': 'error'
-                }
-                
-                db_status = status_mapping.get(status, 'error')
-                
-                task.result = db_status
-                task.status = 'completed'  # 不再使用中间状态
-                task.updated_at = datetime.utcnow()
-                task.testcase_result = testcase_result
-                task.stdout = json.dumps(judge_output)  # 将judge输出作为stdout
-                notify_submission(submission_id, db_status)
-            db.session.commit()
-        
-        return {
-            'status': 'SUCCESS',
-            'submission_id': submission_id,
-            'judge_status': final_result,
-            'result': judge_output
-        }
-    
-    except Exception as e:
-        print(f"[ERROR] Celery failed to process task {submission_id}: {e}")
-        
-        final_result = "error"
-        judge_output = {
-            "status": "err",
-            "message": str(e),
-            "results": [{
-                "input": "",
-                "expected_output": "",
-                "actual_output": str(e),
-                "pass": False
-            }]
-        }
-        
-        app = get_worker_app()
-        with app.app_context():
-            task = db.session.get(AnalysisTask, submission_id)
-            if task:
-                task.result = final_result
-                task.stdout = f"Internal error: {str(e)}"
-                task.testcase_result = json.dumps(judge_output)  # 保存完整的judge_output
-                notify_submission(submission_id, final_result)
-                db.session.commit()
-        
-        self.update_state(state='FAILURE')
-        return {
-            'status': 'FAILURE',
-            'error': str(e),
-            'submission_id': submission_id
-        }
+        result = {"ok": "ok", "fail": "fail", "err": "error"}.get(
+            judge_output.get("status"), "error"
+        )
+        save_result(submission_id, result, judge_output)
+    except Exception as exc:
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=exc, countdown=min(10 * 2 ** self.request.retries, 60))
+
+        # A persistent infrastructure failure should be visible to the user.
+        save_result(
+            submission_id,
+            "error",
+            {"status": "err", "message": "Judging failed after retries", "results": []},
+        )
+        raise
