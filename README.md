@@ -24,16 +24,29 @@ print('even' if n % 2 == 0 else 'odd')
 ## 系统架构
 
 ```mermaid
-flowchart LR
-    Browser[浏览器] --> ALB[应用负载均衡器]
-    ALB --> Web[Flask Web / API]
-    ALB --> SSE[异步 SSE 服务]
-    Web --> RDS[(私有 PostgreSQL RDS)]
-    Web --> SQS[SQS 队列]
-    SQS --> Worker[Celery 判题 Worker]
-    Worker --> RDS
-    SSE --> RDS
-    SSE --> Browser
+sequenceDiagram
+    actor Browser as 浏览器
+    participant ALB
+    participant Web as Flask API
+    participant DB as PostgreSQL
+    participant SQS
+    participant Worker as Celery Worker
+    Browser->>ALB: POST /api/v1/judge 提交代码
+    ALB->>Web: 转发提交请求
+    Web->>DB: 保存 pending 提交记录
+    Web->>SQS: 发送判题任务
+    Web-->>ALB: HTTP 201 + 提交 ID
+    ALB-->>Browser: 返回 pending
+    Worker->>SQS: 领取任务
+    SQS-->>Worker: 判题任务
+    Worker->>Worker: 执行测试用例
+    Worker->>DB: 保存判题结果
+    Browser->>ALB: GET /api/v1/judge?submission_id=...
+    ALB->>Web: 转发结果查询
+    Web->>DB: 读取判题结果
+    DB-->>Web: 已保存的结果
+    Web-->>ALB: HTTP 200 + 结果
+    ALB-->>Browser: 返回结果
 ```
 
 Flask 服务负责页面、API 和身份认证。收到代码后，Web 服务先保存一条 `pending` 状态的提交记录，再通过 Celery 将判题任务发送到 SQS，随后返回 HTTP 201 和提交 ID。独立的 Worker 执行测试用例并保存结果。异步 SSE 服务通过 PostgreSQL 通知接收结果更新，并定期核对数据库状态，将结果推送到浏览器。用户也可以通过 API 查询结果。
