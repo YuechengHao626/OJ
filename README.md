@@ -24,16 +24,29 @@ The problem and its test cases are visible to students. Each completed submissio
 ## How it works
 
 ```mermaid
-flowchart LR
-    Browser --> ALB[Application Load Balancer]
-    ALB --> Web[Flask Web / API]
-    ALB --> SSE[Async SSE service]
-    Web --> RDS[(Private PostgreSQL RDS)]
-    Web --> SQS[SQS queue]
-    SQS --> Worker[Celery judge workers]
-    Worker --> RDS
-    SSE --> RDS
-    SSE --> Browser
+sequenceDiagram
+    actor Browser
+    participant ALB
+    participant Web as Flask API
+    participant DB as PostgreSQL
+    participant SQS
+    participant Worker as Celery Worker
+    Browser->>ALB: POST /api/v1/judge
+    ALB->>Web: Forward submission
+    Web->>DB: Save submission as pending
+    Web->>SQS: Enqueue judge task
+    Web-->>ALB: HTTP 201 + submission ID
+    ALB-->>Browser: Pending response
+    Worker->>SQS: Receive task
+    SQS-->>Worker: Judge task
+    Worker->>Worker: Run test cases
+    Worker->>DB: Save verdict
+    Browser->>ALB: GET /api/v1/judge?submission_id=...
+    ALB->>Web: Forward result request
+    Web->>DB: Read verdict
+    DB-->>Web: Stored result
+    Web-->>ALB: HTTP 200 + result
+    ALB-->>Browser: Result response
 ```
 
 The Flask service authenticates requests and serves pages and APIs. On submission it writes a `pending` record, sends a task to SQS through Celery, and returns HTTP 201 with a submission ID. A separate worker runs the test cases and stores the verdict. The asynchronous SSE service then pushes the result to the browser; it uses PostgreSQL notifications and periodic reconciliation. Result queries remain available through the API.

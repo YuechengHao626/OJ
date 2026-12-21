@@ -1,0 +1,28 @@
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Arial, sans-serif", "primaryColor": "#f8fafc", "primaryBorderColor": "#aab4c5", "primaryTextColor": "#18212f", "lineColor": "#334155", "actorBkg": "#f8fafc", "actorBorder": "#aab4c5", "actorTextColor": "#18212f", "signalColor": "#334155", "signalTextColor": "#18212f", "noteBkgColor": "#fff2bd", "noteBorderColor": "#e7c967"}, "sequence": {"actorMargin": 85, "messageMargin": 58, "diagramMarginX": 35, "diagramMarginY": 30, "mirrorActors": true}}}%%
+sequenceDiagram
+    title OpenJudge - submit and GET result APIs
+    actor Browser
+    participant ALB
+    participant Flask as Flask API
+    participant DB as PostgreSQL
+    participant SQS
+    participant Worker as Celery Worker
+
+    Browser->>ALB: POST /api/v1/judge
+    ALB->>Flask: Forward request
+    Flask->>DB: Save submission as pending
+    Flask->>SQS: Enqueue judge task
+    Flask-->>ALB: 201 submission_id + pending
+    ALB-->>Browser: Show pending
+
+    Worker->>SQS: Receive judge task
+    SQS-->>Worker: Task
+    Worker->>Worker: Run test cases
+    Worker->>DB: Save verdict
+
+    Browser->>ALB: GET /api/v1/judge?submission_id=...
+    ALB->>Flask: Forward GET
+    Flask->>DB: Read stored verdict
+    DB-->>Flask: Result
+    Flask-->>ALB: 200 result
+    ALB-->>Browser: Return result
